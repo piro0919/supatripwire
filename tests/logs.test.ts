@@ -23,8 +23,8 @@ function fakeFetch(responses: Array<Response | (() => Response)>) {
   const calls: Call[] = [];
   const fn = (async (url: string, init: RequestInit) => {
     calls.push({ url, body: JSON.parse(String(init.body)) });
-    const next = responses.shift();
-    if (!next) throw new Error("unexpected call");
+    // Past the scripted responses, the empty page that ends a window.
+    const next = responses.shift() ?? json({ result: [] });
     return typeof next === "function" ? next() : next;
   }) as unknown as typeof fetch;
   return { fn, calls };
@@ -132,12 +132,29 @@ describe("fetchReadLogs", () => {
       contentRange: "0-0/*",
       status: 200,
     });
-    expect(calls).toHaveLength(2);
+    // The third call gets the empty page that ends the window.
+    expect(calls).toHaveLength(3);
     expect(calls[0]?.url).toBe(
       "https://api.supabase.com/v1/projects/abcdefghijklmnopqrst/analytics/endpoints/logs",
     );
     expect(calls[0]?.body.sql).not.toContain("toString(id) >");
     expect(calls[1]?.body.sql).toContain(`toString(id) > '${row(2).id}'`);
+    expect(calls[2]?.body.sql).toContain(`toString(id) > '${row(3).id}'`);
+  });
+
+  it("keeps paging when the backend returns fewer rows than asked for", async () => {
+    // A backend capping results below pageSize must not end the window early.
+    const { fn, calls } = fakeFetch([
+      json({ result: [row(1), row(2)] }),
+      json({ result: [row(3), row(4)] }),
+    ]);
+    const entries = await collect(
+      fetchReadLogs({ ...base, pageSize: 1000, fetch: fn }),
+    );
+    expect(entries.map((e) => e.id)).toEqual(
+      [1, 2, 3, 4].map((n) => row(n).id),
+    );
+    expect(calls).toHaveLength(3);
   });
 
   it("sends minute-aligned bounds that cover the window", async () => {
@@ -184,7 +201,7 @@ describe("fetchReadLogs", () => {
     const pending = collect(fetchReadLogs({ ...base, fetch: fn }));
     await vi.advanceTimersByTimeAsync(3000);
     expect(await pending).toHaveLength(1);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
   });
 
   it("throws on an HTTP error", async () => {

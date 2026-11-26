@@ -248,10 +248,7 @@ describe.skipIf(!adminUrl)("createPgDirectory against Postgres", () => {
       // USER_2 sees 3; orgs A and B hold 3 between them: fine.
       logRow(4, USER_2, "/rest/v1/comments", "?select=id", "0-2/*"),
     ];
-    const fetchFn = (async () =>
-      new Response(JSON.stringify({ result: logRows }), {
-        status: 200,
-      })) as unknown as typeof fetch;
+    const fetchFn = logsApi(logRows);
 
     const summary = await runChecks(
       fetchReadLogs({
@@ -291,10 +288,7 @@ describe.skipIf(!adminUrl)("createPgDirectory against Postgres", () => {
       // USER_2 does the same; orgs A and B hold 2 between them: fine.
       logRow(5, USER_2, "/rest/v1/projects", "?select=id", "0-1/*"),
     ];
-    const fetchFn = (async () =>
-      new Response(JSON.stringify({ result: logRows }), {
-        status: 200,
-      })) as unknown as typeof fetch;
+    const fetchFn = logsApi(logRows);
 
     const summary = await runChecks(
       fetchReadLogs({
@@ -333,4 +327,14 @@ function logRow(
     content_range: contentRange,
     status: "200",
   };
+}
+
+/** A logs API that returns `rows` once, then the empty page that ends the window. */
+function logsApi(rows: unknown[]): typeof fetch {
+  let pages = [rows];
+  return (async () => {
+    const [page = [], ...rest] = pages;
+    pages = rest;
+    return new Response(JSON.stringify({ result: page }), { status: 200 });
+  }) as unknown as typeof fetch;
 }

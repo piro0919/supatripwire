@@ -69,7 +69,9 @@ export async function* fetchReadLogs(
         const entry = toEntry(row);
         if (entry) yield entry;
       }
-      if (rows.length < pageSize) break;
+      // Stop on an empty page, not a short one: a backend that caps rows
+      // below pageSize would otherwise end the window early, without a word.
+      if (rows.length === 0) break;
       const last = rows[rows.length - 1] as Record<string, unknown>;
       cursor = { timestamp: String(last.timestamp), id: String(last.id) };
     }
