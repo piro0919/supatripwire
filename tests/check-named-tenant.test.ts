@@ -113,6 +113,15 @@ describe("check 1: the read named another tenant", () => {
     expect(summary.findings.map((f) => f.kind)).toEqual(["attempt", "attempt"]);
   });
 
+  it("judges by the row count when the status is missing", async () => {
+    const { summary } = await run([
+      // An empty status_code reads as 0; an absent one as NaN.
+      read({ search: "?org_id=eq.org-b", contentRange: "0-2/*", status: 0 }),
+      read({ search: "?org_id=eq.org-b", contentRange: "0-2/*", status: NaN }),
+    ]);
+    expect(summary.findings.map((f) => f.kind)).toEqual(["crossed", "crossed"]);
+  });
+
   it("resolves the primary key to the row's tenant", async () => {
     const { summary } = await run([read({ search: "?id=eq.p-b1" })]);
     expect(summary.findings).toMatchObject([

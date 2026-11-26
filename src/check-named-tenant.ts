@@ -6,8 +6,8 @@ import type { Lookups } from "./lookups.js";
 import { redactSearch } from "./redact.js";
 import { parsePinningFilters } from "./search.js";
 
-const HTTP_OK_MIN = 200;
-const HTTP_OK_MAX = 299;
+const HTTP_ERROR_MIN = 400;
+const HTTP_ERROR_MAX = 599;
 
 /**
  * What a filter column's values are: tenant ids themselves, ids of rows in a
@@ -80,10 +80,13 @@ export function evaluateNamedTenant(
     (r) => r.tenants.length > 0 && r.tenants.every(isForeign),
   );
   const rows = rowsReturned(entry.contentRange);
-  const ok = entry.status >= HTTP_OK_MIN && entry.status <= HTTP_OK_MAX;
+  // Only an error response proves nothing came back. A missing status is not
+  // one: the row count, when readable, still says what was returned.
+  const failed =
+    entry.status >= HTTP_ERROR_MIN && entry.status <= HTTP_ERROR_MAX;
 
   let kind: FindingKind;
-  if (!ok || rows === 0) kind = "attempt";
+  if (failed || rows === 0) kind = "attempt";
   else if (rows !== null && pinnedToForeign && mine.size > 0) kind = "crossed";
   else kind = "unconfirmed";
 
