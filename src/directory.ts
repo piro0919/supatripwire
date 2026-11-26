@@ -7,6 +7,8 @@ import {
   tenantSource,
 } from "./config.js";
 
+const CONNECT_TIMEOUT_MS = 30_000;
+
 /**
  * The few id-to-tenant facts the checks need. Backed by the read-only role in
  * production and by plain maps in tests.
@@ -45,7 +47,14 @@ export function createPgDirectory(
   connectionString: string,
   config: Config,
 ): TenantDirectory {
-  const pool = new pg.Pool({ connectionString, max: 2 });
+  // A database that never answers must fail the run, not leave it hanging with
+  // nothing checked. Queries are bounded by the role's statement_timeout
+  // (README), which also stops them on the server.
+  const pool = new pg.Pool({
+    connectionString,
+    max: 2,
+    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+  });
   const columnTypes = new Map<string, Promise<string | null>>();
 
   async function columnType(

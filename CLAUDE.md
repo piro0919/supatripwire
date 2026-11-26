@@ -45,7 +45,9 @@ An npm package whose main part is a **CLI that detects**, plus a small helper.
    (`tenant_id=eq.…`, `resident_id=eq.…`, `id=in.(…)`). Resolve every id in it to a tenant
    via the read-only role and compare with the caller's memberships. If it names a tenant
    outside them and `response.headers.content_range` shows one or more rows, data crossed
-   — certain. Zero rows means RLS stopped an attempt; report it as an attempt.
+   — certain. Zero rows means RLS stopped an attempt; report it as an attempt. So does
+   a 4xx/5xx; a missing status code is not taken as one (it once was, which turned a
+   crossed read into an attempt), the row count decides.
    Refined while implementing: "certain" holds only when **one filter names nothing but
    other tenants**. Filters on different columns are ANDed and an `in` list is ORed, so
    `id=in.(own,foreign)` returning rows proves nothing — correct RLS returns the own row.
@@ -66,7 +68,10 @@ An npm package whose main part is a **CLI that detects**, plus a small helper.
    a planner estimate, and the log does not say which was asked for. The ceiling is
    counted when the check runs, so hard deletes between the read and the check, leaving
    a tenant after the read, and rows RLS lets every tenant see (null tenant), can cause
-   findings; all are in the README. `"rowCeiling": false` on a table turns check 2 off
+   findings; all are in the README. The same lag also hides leaks — joining a tenant
+   after the read, rows added since, a filtered row deleted or moved — and the README
+   lists both directions (2026-11-26, after a third-party review). History is not in
+   the database, so this is documented, not corrected. `"rowCeiling": false` on a table turns check 2 off
    for it (added 2026-11-26, for null-tenant rows every tenant may read); check 1 still
    runs, and no counts are queried for it. A ceiling of 0 is reported as `unconfirmed`, not
    `crossed`: it usually means the read-only role has no RLS policy on that table, and
@@ -170,8 +175,10 @@ Checked against real projects, not just docs.
   with `sbp_fc`, which the secretlint `sbp_` pattern still matches.
 - Logs are queried with ClickHouse SQL on a single `logs` table, `source = 'edge_logs'`,
   fields in `log_attributes['…']` (all strings). `logs.all` is gone (410). `select *`
-  and `count(*)` are rejected; no maximum row count is documented, so the CLI pages
-  1000 rows at a time with a `(timestamp, toString(id))` cursor. A tuple comparison
+  and `count(*)` are rejected. The Logs Explorer docs cap a query at 1000 rows; the CLI
+  pages 1000 rows at a time with a `(timestamp, toString(id))` cursor and stops only
+  on an empty page, so a lower cap on the API cannot end a window early. Paging past
+  one page has not been run against a hosted project. A tuple comparison
   `(timestamp, id) > (…)` fails on the logs backend; the expanded `or` form works.
 - `request.search` is logged with its leading `?` and URL-encoded (`in.%28a%2Cb%29`).
   Embedded-resource filters appear as `other.col=eq.…`.
@@ -271,6 +278,10 @@ lp/                        # landing page, supatripwire.kkweb.io (not published 
   primary-key index is used, keys results by the string the log spelled, and falls back
   to text comparison when a value does not parse. Only the id and tenant columns are
   ever selected, which is what lets the customer's role be column-granted.
+  Connecting times out after 30 s. Query time is bounded by the role's
+  `statement_timeout`, which the README's setup SQL sets to 1 minute — on the server, so
+  a slow count stops instead of running on after the CLI gave up (tested on local
+  Postgres: 57014, exit 2). Not set from the client, so customers can raise it.
 - Locally, `tests/directory.test.ts` runs against any throwaway Postgres
   (`initdb` + `pg_ctl` in a temp dir is enough); CI uses a `postgres:17` service.
 - When changing the check, break it deliberately and confirm the tests fail.

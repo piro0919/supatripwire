@@ -99,6 +99,9 @@ and the membership table. Names, notes and everything else stay unreadable.
 
 ```sql
 create role supatripwire login password '…';
+-- Stops a slow count on the server instead of letting it run on; the check then
+-- fails with status 2. Raise it if your largest tenants need longer.
+alter role supatripwire set statement_timeout = '1min';
 grant usage on schema public to supatripwire;
 grant select (user_id, org_id) on public.memberships to supatripwire;
 grant select (id, org_id) on public.projects to supatripwire;
@@ -298,12 +301,20 @@ Supabase dashboard to see these two fields.
   only, and filters on the embedded resource are skipped.
 - **RPC and views** — they need their own entry in `tables`.
 - **Schemas other than the default one.** The table is taken from the request path.
-- **Past memberships.** Membership is read as it is now. A user who has since left a
-  tenant shows up as reading a tenant they do not belong to (check 1), and their
-  earlier reads can exceed the rows of the tenants they still have (check 2).
-- **Rows deleted since the read** (check 2). Row counts are taken when the check runs.
-  If a tenant's rows were hard-deleted between the read and the check, an honest read
-  can exceed the smaller count. Running the check soon after the reads keeps this rare.
+- **The database as it was at the read.** Memberships, the tenant of each row and the
+  row counts are read when the check runs, not as they were when the request was
+  made. Anything that changed in between shifts the result, in both directions:
+  - Reported though nothing crossed: the user has since left the tenant, the tenant's
+    rows were hard-deleted (check 2), or the row named in the filter has since moved
+    to another tenant (check 1).
+  - Missed though data crossed: the user has since joined the tenant they read, the
+    tenant has since gained enough rows to cover the read (check 2), or the row named
+    in the filter has since been deleted or moved into one of the user's tenants
+    (check 1).
+
+  Running the check soon after the reads keeps both rare; the
+  [scheduled workflow](#on-a-schedule-with-github-actions) usually checks each read
+  within an hour.
 - **Rows every tenant may see** (check 2). If your RLS lets everyone read some rows of a
   table — shared templates with a null tenant, say — those rows are not in the ceiling,
   and reads that include them are reported. Set `"rowCeiling": false` on such a table

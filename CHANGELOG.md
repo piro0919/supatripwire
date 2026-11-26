@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Check 1 no longer reports a read with a missing status code as an attempt when rows
+  came back. Only a 4xx or 5xx response counts as nothing returned; otherwise the row
+  count decides, as it already did for check 2 and the coverage gaps.
+- Logs are paged until an empty page, not until a short one, so a logs API that
+  returns fewer rows per call than asked for can no longer end a window early.
+- Connecting to the database times out after 30 seconds. The README's setup SQL sets
+  `statement_timeout` on the read-only role, so a slow query fails the run (status 2)
+  and stops on the server.
+- README: "What it cannot see" lists how changes between a read and the check can
+  also hide a leak, not only cause a false report.
+
 ## 0.1.1 - 2026-11-26
 
 - README: drop the "not yet published" note. The first release published through npm
