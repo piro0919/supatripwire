@@ -12,7 +12,7 @@ jobs:
       # tests/directory.test.ts builds its own schema and a column-granted
       # read-only role here, so the database lookups run against real Postgres.
       postgres:
-        image: postgres:17
+        image: postgres:19
         env:
           POSTGRES_PASSWORD: postgres
         ports:
